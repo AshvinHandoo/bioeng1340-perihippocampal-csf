@@ -1,0 +1,155 @@
+BIOENG 1340 - Group 3
+EXPERIMENTAL SET-UP
+Perihippocampal CSF in Alzheimer's disease (OASIS-1)
+
+Team: Harrison Burd, John Gamal, Ashvin Handoo, Siddharth Nallapothula
+
+======================================================================
+1. RESEARCH QUESTION
+======================================================================
+Do older adults with very mild to mild Alzheimer's disease (AD) have more
+cerebrospinal fluid (CSF) in the space around the hippocampus than
+age- and sex-matched cognitively healthy controls?
+
+Why this region: the hippocampus is one of the first structures to shrink
+in AD. As it shrinks, the CSF spaces next to it (temporal horn of the
+lateral ventricle, choroidal fissure, adjacent ambient cistern) widen.
+Radiologists rate this widening by eye with the Scheltens medial temporal
+atrophy (MTA) scale. This project measures it in 3D.
+
+Why not the hippocampus itself: on T1 MRI the hippocampus has poor
+contrast with neighboring gray matter and would have to be traced by hand.
+CSF contrasts strongly with tissue and is already labeled in the OASIS
+FSL FAST segmentation, so it can be measured automatically.
+
+======================================================================
+2. HYPOTHESES
+======================================================================
+Primary:   Perihippocampal CSF volume, normalized to head size, is larger
+           in AD than in matched controls.
+Secondary: (a) CSF spaces are wider in AD (larger mean CSF width,
+           lower surface-area-to-volume ratio).
+           (b) Asymmetry between the two sides differs between groups.
+Exploratory: Perihippocampal CSF correlates with MMSE score.
+
+======================================================================
+3. DATASET
+======================================================================
+OASIS-1 cross-sectional MRI (Marcus et al., 2007): 416 participants aged
+18-96, T1-weighted MPRAGE, 1.5 T. Each session includes processed images
+registered to the Talairach atlas (T88_111, 176 x 208 x 176 voxels, 1 mm
+isotropic) and an FSL FAST tissue segmentation (fseg).
+
+Clinical data per session: age, sex, CDR (Clinical Dementia Rating),
+MMSE, eTIV (estimated total intracranial volume, cm^3), ASF (atlas
+scaling factor), nWBV.
+
+======================================================================
+4. PARTICIPANT SELECTION
+======================================================================
+Eligibility:
+  - First visits only (IDs ending _MR1; the 20 _MR2 repeat scans removed)
+  - Age 65 to 85
+  - CDR recorded
+  - Control = CDR 0;  probable AD = CDR >= 0.5
+Eligible pool: 152 people (68 controls, 84 probable AD).
+
+Selection and matching:
+  - Each eligible person received a random number (Python, numpy
+    default_rng, seed 1340).
+  - The 16 AD participants with the lowest random numbers were selected.
+  - In that order, each AD participant was matched to the unused control
+    of the same sex with the closest age (ties broken by random number).
+  - Every pair is the same sex; the largest age gap in a pair is 3 years.
+Final sample: 32 participants, 16 matched pairs (8 female + 8 male pairs).
+AD severity in the sample: 10 at CDR 0.5, 6 at CDR 1.
+Image QC: every participant's QC image is reviewed; a failed scan would
+be replaced by the next-ranked participant in the same group.
+Record of selection: data/participant_selection.xlsx
+(tabs: Summary, Eligible, Selected_Pairs).
+
+======================================================================
+5. MEASUREMENT
+======================================================================
+Input:   FSL FAST segmentation (fseg), atlas space, 1 mm voxels.
+Step 1:  Binary CSF mask (fseg label 1).
+Step 2:  Keep the CSF inside a fixed box around each hippocampus.
+         Voxel indices (inclusive), identical for every participant:
+            Box A:  x 48-69,   y 92-106,  z 50-72
+            Box B:  x 106-127, y 92-106,  z 50-72
+         Box B mirrors Box A across the atlas midline. The y range is a
+         15 mm coronal slab through the hippocampal body. Each box is
+         22 x 15 x 23 = 7,590 voxels. The boxes were placed by viewing
+         two participants (OAS1_0001, not in the sample, and OAS1_0010).
+Step 3:  Volume = number of CSF voxels x 1 mm^3 (atlas space).
+         Native volume = atlas volume / ASF.
+         Normalized volume = native volume / (eTIV x 1000) x 100  (% eTIV)
+Step 4:  Surface: light Gaussian smoothing (sigma 0.5 voxel), marching
+         cubes at 0.5, surface closed at the box faces. Saved as .stl.
+         Surface area converted to native space (/ ASF^(2/3)).
+Step 5:  Shape:  mean CSF width = 2 x volume / surface area (mm)
+                 surface-area-to-volume ratio (1/mm)
+Step 6:  Asymmetry index = (V_A - V_B) / mean(V_A, V_B)
+Sides are labeled A and B until left-right orientation is confirmed.
+
+How the steps were developed: the measurement was first done by hand in
+ParaView (Image Reader > Calculator > Extract Subset > Contour >
+Descriptive Statistics). The steps were recorded with ParaView Trace,
+turned into a script, and run on all 32 participants. The script's voxel
+counts matched the manual ParaView counts exactly on two participants.
+
+======================================================================
+6. OUTCOMES
+======================================================================
+Primary:   Total perihippocampal CSF (Box A + Box B), % of eTIV.
+Secondary: Box A and Box B separately (% eTIV); mean CSF width;
+           surface-area-to-volume ratio; asymmetry index.
+Exploratory: Spearman correlation of total CSF (% eTIV) with MMSE.
+
+======================================================================
+7. QUALITY CONTROL AND SENSITIVITY ANALYSIS
+======================================================================
+QC:          One image per participant (box and counted CSF on coronal
+             slices y = 94, 99, 104). Reviewed to confirm each box frames
+             the hippocampus.
+Sensitivity: Entire analysis rerun with both boxes enlarged by 2 voxels on
+             every side (26 x 19 x 27 voxels). The conclusion should not
+             depend on the exact box edges.
+Why no second rater: the method is automatic, so a second rater would get
+identical results. The sensitivity analysis replaces inter-rater checking.
+
+======================================================================
+8. STATISTICAL ANALYSIS PLAN
+======================================================================
+- Primary test: paired t-test on the 16 matched-pair differences
+  (AD minus control). Wilcoxon signed-rank test as a check.
+- Report: group means and SDs, mean paired difference with 95% CI,
+  effect size (Cohen's d), number of pairs in which AD is higher.
+- Secondary outcomes tested the same way, with Bonferroni correction.
+- Asymmetry compared between groups (not within one group).
+- Significance level 0.05 (two-sided).
+- Power: 16 per group gives 80% power at alpha 0.05 for a large effect
+  (d about 1.0, two-sample calculation; the paired design can only help).
+
+======================================================================
+9. LIMITATIONS
+======================================================================
+- Cross-sectional: cannot measure change over time or show causation.
+- Fixed atlas-space box: individual hippocampi sit a few mm apart, so
+  each box includes a different amount of ambient cistern.
+- Voxels are labeled all-or-nothing: very thin CSF is undercounted,
+  mostly in controls.
+- Box covers the hippocampal body only (not head or tail).
+- Sample: 16 pairs, mostly very mild AD (CDR 0.5), one dataset and
+  scanner.
+- Left and right not yet confirmed (sides labeled A and B).
+
+======================================================================
+10. SOFTWARE AND FILES
+======================================================================
+ParaView 6.2 (manual run and trace); Python 3 via Miniconda (NumPy,
+pandas, SciPy, scikit-image, matplotlib, openpyxl); VS Code.
+Scripts: src/01-05 (Python) and paraview/ (ParaView trace and batch script)
+Key references: Marcus et al. 2007 (OASIS); Zhang, Brady & Smith 2001
+(FSL FAST); Buckner et al. 2004 (eTIV, ASF); Scheltens et al. 1992
+(MTA scale).

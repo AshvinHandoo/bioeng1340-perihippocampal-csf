@@ -1,0 +1,5 @@
+,A_csf_pct_eTIV,A_csf_pct_eTIV,A_csf_pct_eTIV,B_csf_pct_eTIV,B_csf_pct_eTIV,B_csf_pct_eTIV,total_csf_pct_eTIV,total_csf_pct_eTIV,total_csf_pct_eTIV,asymmetry_A_minus_B,asymmetry_A_minus_B,asymmetry_A_minus_B,A_mean_width_mm,A_mean_width_mm,A_mean_width_mm,B_mean_width_mm,B_mean_width_mm,B_mean_width_mm
+,count,mean,std,count,mean,std,count,mean,std,count,mean,std,count,mean,std,count,mean,std
+Group,,,,,,,,,,,,,,,,,,
+AD,16,0.0851,0.0194,16,0.0686,0.0281,16,0.1538,0.0401,16,0.2583,0.3392,16,2.0069,0.1745,16,1.9606,0.305
+Control,16,0.0568,0.0217,16,0.0358,0.0185,16,0.0926,0.0389,16,0.5037,0.2829,16,1.8444,0.2268,16,1.6256,0.2244

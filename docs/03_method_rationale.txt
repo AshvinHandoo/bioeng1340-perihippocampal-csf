@@ -1,0 +1,269 @@
+BIOENG 1340 - Group 3
+METHOD RATIONALE: WHAT THE SEGMENTATION MEANS AND WHERE EVERY VALUE COMES FROM
+Companion to 01_segmentation_steps_paraview_to_python.txt (which lists the steps).
+This file explains WHY each step is done and WHAT the numbers mean.
+
+======================================================================
+1. THE BIG PICTURE
+======================================================================
+Question: Do people with Alzheimer's disease (AD) have more fluid around
+the hippocampus than healthy people of the same age and sex?
+
+Why that would happen: the hippocampus is one of the first brain
+structures to shrink in AD. The brain does not leave empty space when
+tissue shrinks; cerebrospinal fluid (CSF) fills it. So as the
+hippocampus gets smaller, the fluid-filled spaces right next to it get
+wider. Radiologists already look for this on clinical scans using the
+Scheltens medial temporal atrophy (MTA) scale, which scores, by eye,
+how wide the temporal horn and choroidal fissure are and how tall the
+hippocampus is. Our measurement is a 3D, numerical version of that idea.
+
+======================================================================
+2. WHY WE MEASURE CSF INSTEAD OF THE HIPPOCAMPUS ITSELF
+======================================================================
+The original plan was to trace the hippocampus by hand in ITK-SNAP.
+Problems:
+  - On T1 MRI the hippocampus is gray matter sitting next to other gray
+    matter. There is no sharp edge, so tracing is slow and subjective.
+  - Tracing 32 people x 2 sides by hand was not realistic for the course.
+CSF is the opposite: it is the darkest thing on a T1 scan and contrasts
+strongly with tissue. OASIS also already provides a computer
+segmentation in which every CSF voxel is labeled. So CSF can be measured
+automatically, the same way for everyone, with no hand drawing.
+
+======================================================================
+3. WHAT THE "fseg" FILE IS
+======================================================================
+File: OAS1_xxxx_MR1_mpr_n4_anon_111_t88_masked_gfc_fseg.img (+ .hdr)
+
+Built by OASIS, not by us. Each part of the name means:
+  mpr_n4 ......... average of 4 MPRAGE T1 scans (n3 = average of 3)
+  t88_111 ........ registered to the Talairach 1988 atlas, 1 mm voxels
+  masked ......... skull and non-brain removed
+  gfc ............ gain-field corrected (scanner brightness drift removed)
+  fseg ........... FSL FAST segmentation
+
+How FAST works (FSL's Automated Segmentation Tool, Zhang et al. 2001):
+it looks at the brightness of every voxel in the T1 image and sorts the
+voxels into three tissue classes. It also uses neighboring voxels, so a
+voxel surrounded by gray matter is more likely to be called gray matter.
+The FAST log for OAS1_0001 shows the three classes it found, by average
+T1 brightness:
+      CSF ............ about 385   (darkest)
+      gray matter .... about 851
+      white matter ... about 1226  (brightest)
+In the fseg file these become labels:
+      0 = background (outside the brain)
+      1 = CSF
+      2 = gray matter
+      3 = white matter
+Each voxel gets exactly one label (no "half CSF" values).
+
+We checked label 1 = CSF by viewing the fseg in ParaView: label 1 fills
+the ventricles, which are known to be CSF.
+
+======================================================================
+4. WHAT THE SEGMENTATION ACTUALLY SELECTS
+======================================================================
+Step                     What it keeps            Why
+-----------------------  -----------------------  -------------------------
+Calculator               every CSF voxel in the   turns the 0-3 labels into
+(ImageFile == 1)         brain becomes 1; all     a yes/no CSF mask that
+                         other voxels become 0    can be counted
+Extract Subset (box)     only the voxels inside   restricts the count to
+                         the fixed box            the region next to the
+                                                  hippocampus
+Contour (0.5)            a 3D surface along the   lets us see the CSF and
+                         edge of the CSF inside   measure its surface area
+                         the box                  (shape)
+Descriptive Statistics   Sum of the 0/1 values    counts the CSF voxels =
+                         in the box               volume
+
+What CSF is inside each box (anatomy):
+  - Temporal horn of the lateral ventricle: the fluid space sitting on
+    top of the hippocampus.
+  - Choroidal fissure: the narrow fluid gap along the inner edge of the
+    hippocampus.
+  - Part of the ambient cistern: fluid on the inner side of the
+    hippocampus, next to the brainstem.
+  - Small bits of nearby sulcal CSF at the box corners.
+All of these widen when the hippocampus shrinks. Together we call them
+"perihippocampal CSF" (peri = around).
+
+What the measurement does NOT include:
+  - The hippocampal head and tail (the box covers only the body).
+  - The rest of the ventricles or the CSF over the brain surface.
+  - The hippocampus tissue itself (we count fluid, not tissue).
+
+======================================================================
+5. WHAT THE RED CONTOUR IN THE SCREENSHOTS IS
+======================================================================
+The Calculator makes "csf" = 1 at CSF voxels and 0 elsewhere. Contour at
+0.5 draws a surface exactly halfway between those values, which is the
+boundary where a CSF voxel touches a non-CSF voxel. So the red surface
+is the outer shell of all CSF being counted in that box.
+
+Why some red seems to sit on tissue: the gray image is ONE coronal slice
+(y = 99), but the red is a 3D surface through the WHOLE box depth
+(y = 92 to 106, 15 mm). Looking straight at it, you see CSF that is in
+front of and behind the slice as well.
+
+Note: in ParaView the surface is open where the CSF touches the box
+walls. The Python script closes it at the box walls before measuring
+surface area, so its area values are calculated the same way for
+everyone.
+
+======================================================================
+6. WHERE EVERY SETTING VALUE COMES FROM
+======================================================================
+Image Reader settings (these just describe how the file is stored):
+  Dimensions 176 x 208 x 176 ... size of the OASIS atlas image grid;
+                                 listed in the .hdr header and in the
+                                 FAST log ("Imagesize: 176 x 208 x 176")
+  Spacing 1, 1, 1 ............... voxel size in mm (header and FAST log,
+                                 "Pixelsize: 1 x 1 x 1")
+  Data Scalar Type
+    unsigned char ............... header data type: 8-bit whole numbers,
+                                 enough for labels 0-3
+  Byte Order BigEndian .......... byte order of OASIS Analyze files
+                                 (does not matter for 8-bit data but
+                                 matches the header)
+  Origin 0, 0, 0 ................ makes ParaView's voxel numbers match the
+                                 box numbers
+Calculator "ImageFile == 1" ..... label 1 = CSF (Section 3)
+Contour value 0.5 ............... halfway between 0 (not CSF) and 1 (CSF)
+Descriptive Statistics Sum ...... adding up 0s and 1s counts the 1s
+
+======================================================================
+7. WHERE THE BOX VALUES COME FROM (AND WHY A BOX)
+======================================================================
+Final boxes (voxel indices, same for every participant):
+      Box A:  x 48-69,   y 92-106,  z 50-72
+      Box B:  x 106-127, y 92-106,  z 50-72
+      Each box = 22 x 15 x 23 = 7,590 voxels (1 mm^3 each)
+
+These values were NOT taken from a published atlas. They were chosen in
+this project by looking at the images.
+
+Why a box (what was tried first):
+  1. Tracing the hippocampus by hand: too slow and subjective (Section 2).
+  2. Isolating only the temporal horn (crop, clip, keep the largest
+     connected piece, like Assignment 2). Tested on OAS1_0010, it mostly
+     picked up the ambient cistern instead of the horn, and moving one
+     boundary by 1 voxel changed the volume by 20-35%. The result would
+     have depended on where the line was drawn, not on anatomy.
+  3. Fixed box counting ALL CSF around the hippocampus: consistent,
+     automatic, no judgment per person, and matches the Scheltens idea of
+     rating the whole region. This is the method used.
+
+How each range was chosen:
+  y 92-106 ... a 15 mm stack of coronal slices through the hippocampal
+               body. A longer stack (y 84-108) was tried first, but its
+               ends picked up the atrium of the ventricle and CSF over
+               the brain surface, so it was shortened.
+  x 48-69 and z 50-72 (Box A) ... set by stepping through coronal slices
+               on OAS1_0001 and OAS1_0010 until the box framed the
+               hippocampus, with the temporal horn above it and the
+               fissure/cistern along its inner side.
+  Box B ...... mirror image of Box A across the brain midline
+               (x = 87.5): x_B = 175 - x_A, so 175 - 69 = 106 and
+               175 - 48 = 127. Same y and z. This keeps both sides
+               measured the same way.
+
+Why one box works for everybody: every OASIS image is registered
+(stretched, rotated, shifted) to the same atlas, so the same voxel
+numbers land on the same anatomy in every person. The registration is not
+perfect, so hippocampi still sit a few mm apart (see Limitations).
+
+OAS1_0010 is in the sample. It was only used to look at where the box
+lands; no measurement was tuned on it. OAS1_0001 is not in the sample.
+
+======================================================================
+8. WHAT THE NUMBERS MEAN
+======================================================================
+Cardinality (ParaView) .... number of voxels in the box (7,590)
+Sum (ParaView) ............ number of CSF voxels in the box = CSF volume
+                            in mm^3 in atlas space
+Mean (ParaView) ........... fraction of the box that is CSF
+                            (Sum / Cardinality)
+
+ASF (atlas scaling factor) ... how much this person's brain was enlarged
+                            or shrunk to fit the atlas (from OASIS;
+                            Buckner et al. 2004). A small head gets
+                            enlarged (ASF > 1).
+Native volume = Sum / ASF ... undoes that scaling, giving the real volume
+                            in the person's head.
+eTIV ...................... estimated total intracranial volume (whole
+                            inside of the skull), from OASIS.
+% of eTIV = native volume / (eTIV x 1000) x 100
+                            ... makes people with different head sizes
+                            comparable. (x 1000 converts eTIV from cm^3
+                            to mm^3.)
+Worked example, OAS1_0015 Box A:
+      Sum = 1,132 voxels; ASF = 1.010; eTIV = 1,738 cm^3
+      native = 1,132 / 1.010 = about 1,121 mm^3
+      % eTIV = 1,121 / 1,738,000 x 100 = about 0.065%
+
+Shape measures (from the Python script):
+  Surface area ........ area of the CSF surface, mm^2
+  SA:V ................ surface area / volume. High = thin slits;
+                        low = wider, pooled spaces.
+  Mean CSF width ...... 2 x volume / surface area, in mm. For a thin
+                        sheet of fluid this equals its thickness. It is
+                        the 3D version of the widths the Scheltens scale
+                        scores by eye.
+Asymmetry ............. (V_A - V_B) / average(V_A, V_B). 0 = equal sides.
+                        Sides are called A and B because left/right has
+                        not been confirmed from the image orientation.
+
+======================================================================
+9. WHY THE "GROW2" RUN
+======================================================================
+The box edges were a judgment call. The grow2 run repeats everything with
+each box 2 voxels larger on every side (26 x 19 x 27 voxels). If the
+AD vs. control comparison comes out the same, the conclusion does not
+depend on exactly where the edges were placed.
+Because the method is automatic, a second person running it would get
+identical numbers, so this check replaces the two-rater check in the
+original plan.
+Never compare main-box and grow2 numbers with each other: the bigger box
+holds about 76% more voxels, so all its volumes are larger.
+
+======================================================================
+10. LIMITATIONS (WHAT THE METHOD CANNOT DO)
+======================================================================
+- Registration is not perfect: each fixed box includes a slightly
+  different amount of cistern from person to person. This adds noise but
+  not bias, because everyone gets the same box.
+- All-or-nothing labels: a voxel that is half fluid and half tissue gets
+  one label. Very thin fluid spaces (common in healthy people) are often
+  labeled tissue, so CSF is undercounted, mostly in controls.
+- Only the hippocampal body is covered.
+- Accuracy depends on FAST; we did not check its labels voxel by voxel.
+- One time point: shows group differences, not change over time.
+
+======================================================================
+11. LIKELY QUESTIONS AND SHORT ANSWERS
+======================================================================
+Q: Why not segment the hippocampus?
+A: Poor contrast with nearby gray matter; hand tracing 64 hippocampi was
+   not feasible and would be subjective. CSF is high-contrast and
+   already labeled.
+Q: Where do the box numbers come from?
+A: Chosen by viewing two participants' images so the box frames the
+   hippocampal body; Box B is the mirror of Box A. Checked with the
+   larger-box rerun.
+Q: Isn't including the cistern a problem?
+A: The cistern widens with hippocampal atrophy too, and the Scheltens
+   scale rates the whole region. It is the same box for everyone; the
+   varying amount of cistern is listed as a limitation.
+Q: How do you know label 1 is CSF?
+A: FAST orders classes from darkest to brightest (log shows CSF first)
+   and label 1 fills the ventricles.
+Q: Why divide by ASF and eTIV?
+A: ASF undoes the atlas stretching to get real volume; eTIV removes
+   head-size differences so people can be compared.
+Q: How was it applied to all 32 people?
+A: Done by hand in ParaView first, recorded with Trace, turned into a
+   script; the script's counts matched the manual counts exactly on two
+   participants.

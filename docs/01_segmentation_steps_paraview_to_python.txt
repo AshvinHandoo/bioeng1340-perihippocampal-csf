@@ -1,0 +1,136 @@
+BIOENG 1340 - Group 3
+SEGMENTATION STEPS (PARAVIEW) AND HOW THEY BECAME A PYTHON SCRIPT
+Prepared by: Ashvin Handoo (ParaView lead)
+
+======================================================================
+PART 1. WHAT WE ARE MEASURING
+======================================================================
+We measure the cerebrospinal fluid (CSF) in a fixed box around each
+hippocampus. This CSF space includes the temporal horn of the lateral
+ventricle, the choroidal fissure, and part of the ambient cistern. When
+the hippocampus shrinks in Alzheimer's disease, these spaces get wider.
+
+We do not draw anything by hand. OASIS already provides a segmentation
+for every participant (the "fseg" file) in which each voxel is labeled:
+    0 = background, 1 = CSF, 2 = gray matter, 3 = white matter
+We keep only the CSF and count it inside the same box for everyone.
+
+======================================================================
+PART 2. MANUAL SEGMENTATION IN PARAVIEW (one participant)
+======================================================================
+Done on OAS1_0010 and OAS1_0015 in ParaView 6.2.
+
+Step 1 - Open the segmentation file
+  File > Open > OAS1_xxxx_MR1_mpr_n4_anon_111_t88_masked_gfc_fseg.img
+  (some participants have "n3" instead of "n4" in the name)
+  Choose the reader called "Image Reader" (the raw image reader).
+  Settings:
+      Data Scalar Type ........ unsigned char
+      Data Byte Order ......... BigEndian
+      Dimensions .............. 176, 208, 176
+      Minimum Index ........... 0, 0, 0
+      Data Spacing ............ 1, 1, 1
+      Data Origin ............. 0, 0, 0
+  Click Apply. The data array is called "ImageFile" and ranges 0 to 3.
+  Tip: if a setting is missing, click the gear icon to show advanced
+  settings, or widen the Properties panel.
+
+Step 2 - Open the T1 scan (only for looking at the anatomy)
+  File > Open > OAS1_xxxx_MR1_mpr_n4_anon_111_t88_masked_gfc.img
+  ParaView opened this one with its Analyze reader (array name
+  "AnalyzeImage", range about 0 to 3,000). That is fine.
+  Show it as: Representation = Slice, Slice Direction = Y, slice 99,
+  color by AnalyzeImage, Grayscale.
+  Check alignment: show the fseg as a Y slice at 99 with low opacity on
+  top of the T1. The ventricles and brain edge should line up.
+  The T1 is not used in the measurement.
+
+Step 3 - Keep only the CSF (Calculator)
+  Select the fseg > Filters > Calculator
+      Result Array Name ... csf
+      Expression .......... ImageFile == 1
+  Apply. Now every CSF voxel is 1 and everything else is 0.
+
+Step 4 - Cut out a box around the hippocampus (Extract Subset)
+  Select the Calculator > Filters > Extract Subset
+  Enter the box (VOI). Same numbers for every participant:
+      Box A:  I 48-69,   J 92-106,  K 50-72
+      Box B:  I 106-127, J 92-106,  K 50-72
+  Apply. Set Representation to Outline (yellow) to see the box.
+  On coronal slice 99, each box should frame one hippocampus.
+  Each box is 22 x 15 x 23 = 7,590 voxels (1 mm x 1 mm x 1 mm each).
+
+Step 5 - Show the CSF inside the box (Contour)
+  Select the box > Filters > Contour
+      Contour By ... csf
+      Value ........ 0.5
+  Apply. Color it red. This is the 3D surface of the CSF being counted.
+  Save it: select the Contour > File > Save Data > STL.
+
+Step 6 - Count the CSF voxels (Descriptive Statistics)
+  Select the box (not the contour) > Filters > Descriptive Statistics
+      Variables of Interest ... csf only
+  Apply. In the spreadsheet view, read the "Sum" column.
+  Sum = number of CSF voxels in the box = CSF volume in mm^3 (atlas space).
+  Mean = fraction of the box that is CSF.
+  (Integrate Variables gives a lower, approximate number because it
+  weights voxels on the box faces less. Use Descriptive Statistics.)
+
+Step 7 - Repeat Steps 4-6 for the other box.
+
+Step 8 - Convert to real-world units (done by the script)
+  Native volume (mm^3) = Sum / ASF
+  Percent of eTIV      = Native volume / (eTIV x 1000) x 100
+  ASF and eTIV come from the OASIS spreadsheet for that participant.
+
+Manual results used to check the script (atlas-space voxel counts):
+      OAS1_0010:  Box A Sum = 1,857   Box B Sum = 1,414
+      OAS1_0015:  Box A Sum = 1,132   Box B Sum = 1,474
+
+======================================================================
+PART 3. HOW THE MANUAL STEPS BECAME A SCRIPT
+======================================================================
+1. Recorded the steps.
+   In ParaView: Tools > Start Trace, did Steps 1-6 on OAS1_0015,
+   then Tools > Stop Trace. ParaView wrote every click as Python code
+   (trace file from ParaView 6.2). The trace showed the exact property
+   names for this ParaView version, for example:
+       ImageReader ... Dimensions=[176, 208, 176]
+       Calculator .... Function='ImageFile == 1'
+       ExtractSubset . VOI = [48, 69, 92, 106, 50, 72]
+       DescriptiveStatistics ... VariablesofInterest = ['csf']
+
+2. Cleaned the trace into a loop.
+   The trace contains many camera and display lines. Only the lines that
+   create filters and set their properties were kept. The file name was
+   replaced with a variable, and the steps were wrapped in a loop over
+   the 32 participant IDs.
+   Result: paraview/paraview_batch_perihippocampal_csf.py
+   (runs in ParaView: View > Python Shell > Run Script)
+   Output: voxel counts for both boxes + an STL surface for each box.
+
+3. Full analysis version in regular Python.
+   src/02_perihippocampal_csf_pipeline.py does the same steps without opening
+   ParaView, and also:
+     - converts to native volume (/ASF) and percent of eTIV
+     - computes surface area, surface-area-to-volume ratio, and mean CSF
+       width (2 x volume / surface area)
+     - computes asymmetry (A - B) / mean(A, B)
+     - saves a QC image for every participant (box + CSF on 3 coronal
+       slices)
+     - can rerun with a larger box for the sensitivity check (--grow 2)
+   This is the version used for the final measurements.
+
+4. Checked the script against the manual run.
+   The script's voxel counts matched the ParaView Sum values exactly for
+   OAS1_0010 (1,857 / 1,414) and OAS1_0015 (1,132 / 1,474).
+
+5. Fixed a file-name issue.
+   Some participants have files named "mpr_n3" (3 scans averaged)
+   instead of "mpr_n4". Both scripts accept either name.
+
+6. Ran it on all 32 participants (VS Code, Miniconda Python).
+   In the terminal, from the repository root:
+       python src/02_perihippocampal_csf_pipeline.py
+       python src/02_perihippocampal_csf_pipeline.py --grow 2
+   Both runs reported 32 of 32 sessions processed.
